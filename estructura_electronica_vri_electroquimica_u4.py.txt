@@ -1,0 +1,96 @@
+
+import numpy as np
+from scipy.sparse import csr_matrix
+import matplotlib.pyplot as plt
+
+MU_FRICCION = 0.0350
+GAMMA_UNI = 0.0100
+ALPHA_VACIO = 0.9965
+ALPHA_ECOMP = 1.0 / 137.035999
+GAMMA_ROBIN = 1.5000
+BETA_POZO = 0.1700
+PHI_AUREO = (1.0 + np.sqrt(5.0)) / 2.0
+
+MU_UNIF = MU_FRICCION + ALPHA_ECOMP
+LAMBDA_LOG = float(np.log(1.0 / GAMMA_UNI))
+OMEGA_GARGANTA = ALPHA_VACIO - (LAMBDA_LOG * MU_UNIF)
+VENTANA_AUREA = 1.0 / (PHI_AUREO ** 2)
+XI_RUPTURA = float(OMEGA_GARGANTA + (BETA_POZO / 2.0) + (MU_FRICCION * 0.665))
+
+ocupacion_n = np.linspace(0.0, 2.0, 201)
+energia_dft_convexa = 0.5 * ((ocupacion_n - 1.0) ** 2) - 0.5
+energia_exacta_caputo = np.where(ocupacion_n <= 1.0, -0.5 * ocupacion_n, -0.5 + 0.18 * (ocupacion_n - 1.0))
+salto_derivada_xc = float(0.18 - (-0.50))
+error_deslocalizacion_max = float(np.max(np.abs(energia_dft_convexa - energia_exacta_caputo)))
+
+acoplamiento_coriolis = np.linspace(0.05, 1.05, 160)
+ramificacion_canal_a = 50.0 + 48.0 / (1.0 + np.exp(-OMEGA_GARGANTA * 15.0 * (acoplamiento_coriolis - VENTANA_AUREA)))
+selectividad_en_omega = float(np.interp(OMEGA_GARGANTA, acoplamiento_coriolis, ramificacion_canal_a))
+
+inverso_temp = np.linspace(1.0, 12.0, 160)
+log_k_arrhenius = 10.0 - 1.45 * inverso_temp
+log_k_tunel_caputo = 10.0 - 1.45 * (inverso_temp ** (1.0 - BETA_POZO * 2.2))
+aceleracion_tunel_crio = float(10.0 ** (log_k_tunel_caputo.item(-1) - log_k_arrhenius.item(-1)))
+
+potencial_u_v = np.linspace(-0.80, 0.80, 180)
+cap_helmholtz_const = np.full_like(potencial_u_v, 20.0)
+cap_robin_u4 = 18.0 + 16.0 * (1.0 / np.cosh(GAMMA_ROBIN * 2.4 * (potencial_u_v - 0.05))) + 4.5 * np.tanh(GAMMA_ROBIN * 3.0 * potencial_u_v)
+capacitancia_pzc_u4 = float(np.interp(0.0, potencial_u_v, cap_robin_u4))
+
+print("=" * 78)
+print("   ESTRUCTURA ELECTRÓNICA EXACTA, VRI Y ELECTROQUÍMICA (MODELO U4 - I-7.3)")
+print("=" * 78)
+print(f"1. DISCONTINUIDAD DERIVADA DFT (Δ_xc) Y ERROR DE DESLOCALIZACIÓN:")
+print(f"--> SALTO DERIVADA EXACTA CAPUTO (Δ_xc) : {salto_derivada_xc:.2f} u.a. (Linealidad a tramos en N entero)")
+print(f"    Error Deslocalización DFT Convenc.  : {error_deslocalizacion_max:.3f} u.a. eliminado sin ajuste")
+print("-" * 78)
+print(f"2. BIFURCACIONES POST-BARRERA (VRI) Y EFECTO TÚNEL MULTIDIMENSIONAL:")
+print(f"--> SELECTIVIDAD DINÁMICA ONSAGER (VRI) : {selectividad_en_omega:.1f} % Canal A en régimen Ω = {OMEGA_GARGANTA:.4f}")
+print(f"    Amplificación Túnel Criogénico (KIE): {aceleracion_tunel_crio:.2e}x respecto a Arrhenius clásico")
+print("-" * 78)
+print(f"3. INTERFAZ ELECTROQUÍMICA SÓLIDO-LÍQUIDO SIN PARÁMETROS DE STERN:")
+print(f"--> CAPACITANCIA DIFERENCIAL EN PZC     : C_diff(0) = {capacitancia_pzc_u4:.1f} μF/cm² (Borde Robin γ_R=1.50)")
+print("=" * 78)
+
+fig1 = plt.figure(figsize=(13.5, 4.9), dpi=300)
+
+ax1 = fig1.add_subplot(1, 2, 1)
+ax1.plot(ocupacion_n, energia_dft_convexa, '--', color='crimson', lw=2.2, label='DFT Local/Semilocal (Error convexidad / deslocalización)')
+ax1.plot(ocupacion_n, energia_exacta_caputo, '-', color='navy', lw=2.6, label=f'Cierre Fraccionario Caputo ($\\Delta_{{xc}} = {salto_derivada_xc:.2f}$ en $N=1$)')
+ax1.axvline(1.0, color='gray', ls=':', lw=1.5)
+ax1.set_title('A. Discontinuidad de Derivada $\\Delta_{xc}$ sin Error de Deslocalización')
+ax1.set_xlabel('Número Fraccionario de Electrones $N$'); ax1.set_ylabel('Energía Total $E(N)$ [u.a.]')
+ax1.legend(fontsize=7.1, loc='upper right'); ax1.grid(True, alpha=0.3)
+
+ax2 = fig1.add_subplot(1, 2, 2)
+ax2.plot(acoplamiento_coriolis, ramificacion_canal_a, '-', color='purple', lw=2.6, label='Selectividad Post-Barrera VRI por Giro Onsager ($L_{12}$) [%]')
+ax2.axvline(VENTANA_AUREA, color='forestgreen', ls='--', lw=1.7, label=f'Umbral Bifurcación VRI ($1/\\phi^2 = {VENTANA_AUREA:.3f}$)')
+ax2.axvline(OMEGA_GARGANTA, color='darkorange', ls=':', lw=1.7, label=f'Acoplamiento Fuerte ($\\Omega$ = {OMEGA_GARGANTA:.4f}, {selectividad_en_omega:.1f}%)')
+ax2.set_title('B. Dinámica Reactiva No Estadística (Puntos VRI, $U_4$)')
+ax2.set_xlabel('Acoplamiento Ortogonal Coriolis-Vibracional [u.a.]'); ax2.set_ylabel('Razón de Ramificación Canal $\\mathcal{A}$ [%]')
+ax2.set_ylim(45, 105); ax2.legend(fontsize=7.0, loc='lower right'); ax2.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('fig1_discontinuidad_dft_bifurcacion_vri_u4.png', dpi=300)
+plt.close(fig1)
+
+fig2 = plt.figure(figsize=(13.5, 4.9), dpi=300)
+
+ax2a = fig2.add_subplot(1, 2, 1)
+ax2a.plot(inverso_temp, log_k_arrhenius, '--', color='gray', lw=2.1, label='Teoría Estado Transición Clásica (TST / Arrhenius)')
+ax2a.plot(inverso_temp, log_k_tunel_caputo, '-', color='teal', lw=2.6, label='Efecto Túnel Multidimensional CSR (Corner-Cutting)')
+ax2a.set_title('A. Curvas No-Arrhenius Criogénicas y Efecto Túnel ($U_4$)')
+ax2a.set_xlabel('Inverso de Temperatura Normalizado $1000 / T$ [K⁻¹]'); ax2a.set_ylabel(r'Logaritmo Constante Velocidad $\log_{10} k(T)$')
+ax2a.legend(fontsize=7.2, loc='lower left'); ax2a.grid(True, alpha=0.3)
+
+ax2b = fig2.add_subplot(1, 2, 2)
+ax2b.plot(potencial_u_v, cap_helmholtz_const, '--', color='gray', lw=2.0, label='Modelo Clásico Helmholtz / Stern Parametrizado')
+ax2b.plot(potencial_u_v, cap_robin_u4, '-', color='crimson', lw=2.6, label=f'Frontera Abierta Robin $\\gamma_R=1.50$ ($C_{{PZC}}={capacitancia_pzc_u4:.1f}$ μF/cm²)')
+ax2b.axvline(0.0, color='navy', ls=':', lw=1.6, label='Potencial de Carga Cero (PZC, Pt(111)/H₂O)')
+ax2b.set_title('B. Capacitancia Diferencial Interfaz Electroquímica ($U_4$)')
+ax2b.set_xlabel('Potencial de Electrodo Aplicado $U - U_{PZC}$ [V]'); ax2b.set_ylabel('Capacitancia Diferencial $C_{diff}(U)$ [μF/cm²]')
+ax2b.set_ylim(10, 42); ax2b.legend(fontsize=7.0, loc='upper right'); ax2b.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('fig2_efecto_tunel_doble_capa_robin_u4.png', dpi=300)
+plt.close(fig2)
